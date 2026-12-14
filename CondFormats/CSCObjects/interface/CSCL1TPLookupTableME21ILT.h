@@ -38,6 +38,7 @@ public:
 
   // GEM alignment corrections in 1/8-strip units.
   // 2D format: chamber x roll.
+  // 3D format: chamber x roll x layer.
   // 4D format: chamber x roll x layer x pad.
   // Format is detected automatically from LUT size.
   void set_GEM_align_corr_es_ME21_positive_endcap(std::vector<int> lut);
@@ -45,11 +46,45 @@ public:
   int GEM_align_corr_es_ME21_positive_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
   int GEM_align_corr_es_ME21_negative_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
 
+  // Optional per-endcap GEM-CSC coordinate conversion LUTs.
+  // pad -> es supports 2D (chamber x pad), 3D (chamber x layer x pad),
+  // 3D (chamber x roll x pad), or 4D (chamber x roll x layer x pad).
+  // roll -> min/max wg supports 2D (chamber x roll), 3D (chamber x roll x layer),
+  // or 4D (chamber x roll x layer x pad).
+  // Unified accessors fall back to legacy 1D even/odd (and L1/L2) tables when per-endcap LUTs are not set.
+  void set_GEM_pad_CSC_es_ME21_positive_endcap(t_lut lut);
+  void set_GEM_pad_CSC_es_ME21_negative_endcap(t_lut lut);
+  unsigned GEM_pad_CSC_es_ME21_positive_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+  unsigned GEM_pad_CSC_es_ME21_negative_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+  unsigned GEM_pad_CSC_es_ME21(
+      bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+
+  void set_GEM_roll_CSC_min_wg_ME21_positive_endcap(t_lut lut);
+  void set_GEM_roll_CSC_min_wg_ME21_negative_endcap(t_lut lut);
+  unsigned GEM_roll_CSC_min_wg_ME21_positive_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+  unsigned GEM_roll_CSC_min_wg_ME21_negative_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+  unsigned GEM_roll_CSC_min_wg_ME21(
+      bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+
+  void set_GEM_roll_CSC_max_wg_ME21_positive_endcap(t_lut lut);
+  void set_GEM_roll_CSC_max_wg_ME21_negative_endcap(t_lut lut);
+  unsigned GEM_roll_CSC_max_wg_ME21_positive_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+  unsigned GEM_roll_CSC_max_wg_ME21_negative_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+  unsigned GEM_roll_CSC_max_wg_ME21(
+      bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const;
+
   COND_SERIALIZABLE;
 
 private:
   std::vector<int> GEM_align_corr_es_ME21_positive_endcap_;
   std::vector<int> GEM_align_corr_es_ME21_negative_endcap_;
+
+  t_lut GEM_pad_CSC_es_ME21_positive_endcap_;
+  t_lut GEM_pad_CSC_es_ME21_negative_endcap_;
+  t_lut GEM_roll_CSC_min_wg_ME21_positive_endcap_;
+  t_lut GEM_roll_CSC_min_wg_ME21_negative_endcap_;
+  t_lut GEM_roll_CSC_max_wg_ME21_positive_endcap_;
+  t_lut GEM_roll_CSC_max_wg_ME21_negative_endcap_;
 };
 
 #endif

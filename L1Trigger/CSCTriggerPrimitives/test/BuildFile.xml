@@ -9,3 +9,9 @@
 <library file="*.cc" name="CSCTriggerPrimitivesTest">
   <flags EDM_PLUGIN="1"/>
 </library>
+<bin name="testGEMClusterProcessor" file="testGEMClusterProcessor.cpp">
+  <use name="L1Trigger/CSCTriggerPrimitives"/>
+  <use name="DataFormats/GEMDigi"/>
+  <use name="DataFormats/MuonDetId"/>
+  <use name="FWCore/ParameterSet"/>
+</bin>

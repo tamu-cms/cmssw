@@ -98,3 +98,6 @@
 
 <bin file="testSerializationCSCObjects.cpp">
 </bin>
+
+<bin name="testCSCL1TPLookupTableILT" file="testCSCL1TPLookupTableILT.cpp">
+</bin>

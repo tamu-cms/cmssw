@@ -34,6 +34,7 @@ public:
     1: single and coincidence, 2: only coincidence, 3: only single
   */
   enum ClusterTypes { AllClusters = 1, SingleClusters = 2, CoincidenceClusters = 3 };
+  enum class RollToWgPadMode { Envelope, First, Last };
   std::vector<GEMInternalCluster> getClusters(int bx, ClusterTypes option = AllClusters) const;
 
   /** Returns vector of CoPads in the read-out time window, if any. */
@@ -66,6 +67,7 @@ private:
   unsigned int maxDeltaPad_;
   unsigned int maxDeltaBX_;
   unsigned int maxDeltaRoll_;
+  RollToWgPadMode rollToWgPadMode_ = RollToWgPadMode::Envelope;
 
   bool hasGE21Geometry16Partitions_;
 

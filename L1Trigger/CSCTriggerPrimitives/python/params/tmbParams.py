@@ -79,7 +79,12 @@ tmbPhase2GEM = tmbPhase2.clone(
     # to optimize GEM-CSC slope correction
     mitigateSlopeByCosi = cms.bool(False),
     # Preferred order of bunchcrossing difference between CSC minus GEM BX for matching
-    BunchCrossingCSCminGEMwindow = cms.vint32(0, -1, 1, -2, 2, -3, 3)
+    BunchCrossingCSCminGEMwindow = cms.vint32(0, -1, 1, -2, 2, -3, 3),
+    # Pad selection mode for 4D roll->wiregroup coordinate conversion LUTs:
+    # "envelope" (default): min of min_wg and max of max_wg over all pads in the cluster
+    # "first": query only the cluster's first pad
+    # "last": query only the cluster's last pad
+    gemRollToWgPadMode = cms.string("envelope")
 )
 
 # to be used by ME11 chambers with GEM-CSC ILT
