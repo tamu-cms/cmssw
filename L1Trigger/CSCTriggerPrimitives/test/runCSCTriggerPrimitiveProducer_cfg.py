@@ -3,7 +3,18 @@ from FWCore.ParameterSet.VarParsing import VarParsing
 from Configuration.Eras.Era_Run3_cff import Run3
 from Configuration.Eras.Era_Run2_2018_cff import Run2_2018
 from CalibMuon.CSCCalibration.CSCCustomizeBendingAngle_cfi import set_6bit_gemcsc_bending_LUTs
-from CalibMuon.CSCCalibration.CSCCustomizeGEMAlignment_cfi import set_gem_alignment_corrections
+from CalibMuon.CSCCalibration.CSCCustomizeGEMAlignment_cfi import (
+      set_gem_alignment_corrections,
+      set_gem_alignment_corrections_3d,
+      set_gem_alignment_corrections_4d,
+)
+from CalibMuon.CSCCalibration.CSCCustomizeCoordinateConversion_cfi import (
+      set_gem_coordinate_conversion_2d,
+      set_gem_coordinate_conversion_3d_layer,
+      set_gem_coordinate_conversion_3d_roll,
+      set_gem_coordinate_conversion_4d,
+      set_gem_roll_to_wg_pad_mode,
+)
 
 options = VarParsing('analysis')
 options.register("unpack", False, VarParsing.multiplicity.singleton, VarParsing.varType.bool,
@@ -64,6 +75,12 @@ options.register("use6BitGEMCSCBendingAngle", False, VarParsing.multiplicity.sin
                  "Set to True if you want to use 6 bit LUTs for the GEM-CSC bending angle in the CSCGEMMatcher.")
 options.register("useGEMAlignment", False, VarParsing.multiplicity.singleton, VarParsing.varType.bool,
                  "Set to True to apply GEM alignment corrections in the CSCGEMMatcher.")
+options.register("gemAlignmentFormat", "2d", VarParsing.multiplicity.singleton, VarParsing.varType.string,
+                 "GEM alignment LUT format when useGEMAlignment=True: '2d', '3d', or '4d'.")
+options.register("gemCoordConvFormat", "", VarParsing.multiplicity.singleton, VarParsing.varType.string,
+                 "Optional per-endcap GEM coordinate conversion LUT format: '', '2d', '3d_layer', '3d_roll', or '4d'.")
+options.register("gemRollToWgPadMode", "envelope", VarParsing.multiplicity.singleton, VarParsing.varType.string,
+                 "Pad selection mode for 4D roll->wg coordinate conversion LUTs: 'envelope', 'first', or 'last'.")
 options.parseArguments()
 
 process_era = Run3
@@ -91,7 +108,29 @@ if options.use6BitGEMCSCBendingAngle:
       process = set_6bit_gemcsc_bending_LUTs(process)
 
 if options.useGEMAlignment:
-      process = set_gem_alignment_corrections(process)
+      if options.gemAlignmentFormat == "2d":
+            process = set_gem_alignment_corrections(process)
+      elif options.gemAlignmentFormat == "3d":
+            process = set_gem_alignment_corrections_3d(process)
+      elif options.gemAlignmentFormat == "4d":
+            process = set_gem_alignment_corrections_4d(process)
+      else:
+            raise ValueError(f"Unsupported gemAlignmentFormat: {options.gemAlignmentFormat!r}")
+
+if options.gemCoordConvFormat:
+      if options.gemCoordConvFormat == "2d":
+            process = set_gem_coordinate_conversion_2d(process)
+      elif options.gemCoordConvFormat == "3d_layer":
+            process = set_gem_coordinate_conversion_3d_layer(process)
+      elif options.gemCoordConvFormat == "3d_roll":
+            process = set_gem_coordinate_conversion_3d_roll(process)
+      elif options.gemCoordConvFormat == "4d":
+            process = set_gem_coordinate_conversion_4d(process)
+      else:
+            raise ValueError(f"Unsupported gemCoordConvFormat: {options.gemCoordConvFormat!r}")
+
+if options.gemRollToWgPadMode != "envelope":
+      process = set_gem_roll_to_wg_pad_mode(process, options.gemRollToWgPadMode)
 
 
 process.maxEvents = cms.untracked.PSet(

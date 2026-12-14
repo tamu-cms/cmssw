@@ -18,14 +18,20 @@
 #include "DataFormats/Common/interface/Handle.h"
 #include "DataFormats/MuonDetId/interface/CSCTriggerNumbering.h"
 #include "DataFormats/CSCDigi/interface/CSCConstants.h"
+#include "CondFormats/CSCObjects/interface/CSCL1TPLookupTableME11ILT.h"
+#include "CondFormats/CSCObjects/interface/CSCL1TPLookupTableME21ILT.h"
 #include "Geometry/Records/interface/MuonGeometryRecord.h"
 #include "Geometry/GEMGeometry/interface/GEMGeometry.h"
 #include "Geometry/CSCGeometry/interface/CSCGeometry.h"
 #include "Geometry/GEMGeometry/interface/GEMEtaPartitionSpecs.h"
 #include "Geometry/CommonTopologies/interface/StripTopology.h"
 
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
+#include <string>
 #include <vector>
 
 class GEMCSCLUTAnalyzer : public edm::one::EDAnalyzer<> {
@@ -40,6 +46,8 @@ private:
   void generateLUTs(const CSCDetId& id) const;
   void generateLUTsME11(const CSCDetId& id) const;
   void generateLUTsME21(const CSCDetId& id) const;
+  void generatePerEndcapLUTsME11() const;
+  void generatePerEndcapLUTsME21() const;
   int assignRoll(const std::vector<std::pair<double, double>>&, double eta) const;
 
   void gemRollToEtaLimitsLUT(const GEMChamber* gemChamber, std::vector<std::pair<double, double>>& lut) const;
@@ -61,12 +69,23 @@ private:
 
   // create LUT: pad->ES
   void gemPadToCscEsLUT(const CSCLayer*, const GEMEtaPartition*, std::vector<int>&) const;
+  unsigned gemPadToCscEs(const CSCLayer*, const GEMEtaPartition*, unsigned pad) const;
 
   // create LUT: roll-> center wg
   void gemRollToCscWgLUT(const CSCLayer*, const GEMChamber*, std::vector<std::pair<int, int>>&) const;
+  std::pair<unsigned, unsigned> gemRollToCscWgAtLocalX(const CSCLayer*, const GEMEtaPartition*, float localX) const;
+
+  void writeIndexedLUT(const std::string& filename,
+                       const std::vector<std::string>& headerLines,
+                       const std::vector<unsigned>& values) const;
 
   edm::ESGetToken<GEMGeometry, MuonGeometryRecord> gemToken_;
   edm::ESGetToken<CSCGeometry, MuonGeometryRecord> cscToken_;
+
+  bool generateLegacy1D_;
+  bool generatePerEndcap_;
+  std::set<std::string> perEndcapFormats_;
+  std::string outputDir_;
 
   const GEMGeometry* gemGeometry_;
   const CSCGeometry* cscGeometry_;
@@ -74,9 +93,15 @@ private:
 
 #endif
 
-GEMCSCLUTAnalyzer::GEMCSCLUTAnalyzer(const edm::ParameterSet& conf) {
+GEMCSCLUTAnalyzer::GEMCSCLUTAnalyzer(const edm::ParameterSet& conf)
+    : generateLegacy1D_(conf.getUntrackedParameter<bool>("generateLegacy1D", true)),
+      generatePerEndcap_(conf.getUntrackedParameter<bool>("generatePerEndcap", false)),
+      outputDir_(conf.getUntrackedParameter<std::string>("outputDir", ".")) {
   gemToken_ = esConsumes<GEMGeometry, MuonGeometryRecord>();
   cscToken_ = esConsumes<CSCGeometry, MuonGeometryRecord>();
+  const auto formats = conf.getUntrackedParameter<std::vector<std::string>>("perEndcapFormats",
+                                                                            {"2d", "3d", "3d_layer", "3d_roll", "4d"});
+  perEndcapFormats_.insert(formats.begin(), formats.end());
 }
 
 GEMCSCLUTAnalyzer::~GEMCSCLUTAnalyzer() {}
@@ -88,19 +113,26 @@ void GEMCSCLUTAnalyzer::analyze(const edm::Event& ev, const edm::EventSetup& set
   gemGeometry_ = &*h_gem;
   cscGeometry_ = &*h_csc;
 
-  // LUTs are made for ME1/1 and ME2/1, for even/odd
+  std::filesystem::create_directories(outputDir_);
 
-  // ME+1/1/1 (odd)
-  generateLUTs(CSCDetId(1, 1, 1, 1));
+  if (generateLegacy1D_) {
+    // LUTs are made for ME1/1 and ME2/1, for even/odd
+    // ME+1/1/1 (odd)
+    generateLUTs(CSCDetId(1, 1, 1, 1));
+    // ME+1/1/2 (even)
+    generateLUTs(CSCDetId(1, 1, 1, 2));
+    // ME+2/1/1 (odd)
+    if (gemGeometry_->chamber(GEMDetId(1, 1, 2, 1, 1, 0)) != nullptr) {
+      generateLUTs(CSCDetId(1, 2, 1, 1));
+      // ME+2/1/2 (even)
+      generateLUTs(CSCDetId(1, 2, 1, 2));
+    }
+  }
 
-  // ME+1/1/2 (even)
-  generateLUTs(CSCDetId(1, 1, 1, 2));
-
-  // ME+2/1/1 (odd)
-  generateLUTs(CSCDetId(1, 2, 1, 1));
-
-  // ME+2/1/2 (even)
-  generateLUTs(CSCDetId(1, 2, 1, 2));
+  if (generatePerEndcap_) {
+    generatePerEndcapLUTsME11();
+    generatePerEndcapLUTsME21();
+  }
 }
 
 void GEMCSCLUTAnalyzer::generateLUTs(const CSCDetId& id) const {
@@ -539,6 +571,398 @@ void GEMCSCLUTAnalyzer::gemRollToCscWgLUT(const CSCLayer* keyLayer,
     lut.emplace_back(wg_bottom, wg_top);
   }
 }
+void GEMCSCLUTAnalyzer::writeIndexedLUT(const std::string& filename,
+                                        const std::vector<std::string>& headerLines,
+                                        const std::vector<unsigned>& values) const {
+  const std::filesystem::path fullPath = std::filesystem::path(outputDir_) / filename;
+  std::ofstream ofos(fullPath);
+  for (const auto& line : headerLines) {
+    ofos << "# " << line << "\n";
+  }
+  for (size_t i = 0; i < values.size(); ++i) {
+    ofos << i << " " << values[i] << "\n";
+  }
+}
+
+unsigned GEMCSCLUTAnalyzer::gemPadToCscEs(const CSCLayer* keyLayer, const GEMEtaPartition* roll, unsigned pad) const {
+  int offset(0);
+  if (keyLayer->id().ring() == 4)
+    offset = CSCConstants::NUM_STRIPS_ME1B;
+  const CSCLayerGeometry* keyLayerGeometry(keyLayer->geometry());
+  const LocalPoint lpGEM(roll->centreOfPad(static_cast<int>(pad)));
+  const GlobalPoint gp(roll->toGlobal(lpGEM));
+  const LocalPoint lpCSC(keyLayer->toLocal(gp));
+  const float strip(keyLayerGeometry->strip(lpCSC));
+  return static_cast<unsigned>(std::max(0, static_cast<int>((strip + offset) * 8)));
+}
+
+std::pair<unsigned, unsigned> GEMCSCLUTAnalyzer::gemRollToCscWgAtLocalX(const CSCLayer* keyLayer,
+                                                                        const GEMEtaPartition* roll,
+                                                                        float localX) const {
+  const CSCLayerGeometry* keyLayerGeometry(keyLayer->geometry());
+  const float half_striplength(roll->specs()->specificTopology().stripLength() / 2.);
+  const LocalPoint lp_top(localX, half_striplength, 0.);
+  const LocalPoint lp_bottom(localX, -half_striplength, 0.);
+
+  const GlobalPoint gp_top(roll->toGlobal(lp_top));
+  const GlobalPoint gp_bottom(roll->toGlobal(lp_bottom));
+
+  const LocalPoint lp_csc_top(keyLayer->toLocal(gp_top));
+  const LocalPoint lp_csc_bottom(keyLayer->toLocal(gp_bottom));
+
+  const int wire_top(keyLayerGeometry->nearestWire(lp_csc_top));
+  const int wire_bottom(keyLayerGeometry->nearestWire(lp_csc_bottom));
+
+  int wg_top(keyLayerGeometry->wireGroup(wire_top));
+  int wg_bottom(keyLayerGeometry->wireGroup(wire_bottom));
+
+  const int GEM_layer = roll->id().layer();
+  const int GEM_roll = roll->id().roll();
+  if (roll->isGE21() and GEM_layer == 1) {
+    if (GEM_roll == 10 && wg_top == 0)
+      wg_top = 45;
+    if (GEM_roll == 4 && wg_bottom == 0)
+      wg_bottom = 80;
+    if (GEM_roll == 9 && wg_bottom == 0)
+      wg_bottom = 46;
+  }
+  const unsigned minWg = static_cast<unsigned>(std::max(0, std::min(wg_bottom, wg_top)));
+  const unsigned maxWg = static_cast<unsigned>(std::max(0, std::max(wg_bottom, wg_top)));
+  return {minWg, maxWg};
+}
+
+void GEMCSCLUTAnalyzer::generatePerEndcapLUTsME11() const {
+  using L = CSCL1TPLookupTableME11ILT::GEMLayout;
+  const bool do2D = perEndcapFormats_.count("2d") > 0;
+  const bool do3DLayer = perEndcapFormats_.count("3d_layer") > 0;
+  const bool do3DRoll = perEndcapFormats_.count("3d_roll") > 0;
+  const bool do3DWg = perEndcapFormats_.count("3d") > 0 || do3DLayer || do3DRoll;
+  const bool do4D = perEndcapFormats_.count("4d") > 0;
+
+  for (unsigned endcap : {1u, 2u}) {
+    const int zendcap = (endcap == 1) ? 1 : -1;
+    const std::string ecTag = (endcap == 1) ? "positive_endcap" : "negative_endcap";
+    const std::string ecLabel = (endcap == 1) ? "positive endcap" : "negative endcap";
+
+    std::vector<unsigned> padEs1a2D(do2D ? L::size2DPad : 0, 0);
+    std::vector<unsigned> padEs1b2D(do2D ? L::size2DPad : 0, 0);
+    std::vector<unsigned> padEs1a3DLayer(do3DLayer ? L::size3DLayerPad : 0, 0);
+    std::vector<unsigned> padEs1b3DLayer(do3DLayer ? L::size3DLayerPad : 0, 0);
+    std::vector<unsigned> padEs1a3DRoll(do3DRoll ? L::size3DRollPad : 0, 0);
+    std::vector<unsigned> padEs1b3DRoll(do3DRoll ? L::size3DRollPad : 0, 0);
+    std::vector<unsigned> padEs1a4D(do4D ? L::size4D : 0, 0);
+    std::vector<unsigned> padEs1b4D(do4D ? L::size4D : 0, 0);
+
+    std::vector<unsigned> minWg2D(do2D ? L::size2D : 0, 0);
+    std::vector<unsigned> maxWg2D(do2D ? L::size2D : 0, 0);
+    std::vector<unsigned> minWg3D(do3DWg ? L::size3D : 0, 0);
+    std::vector<unsigned> maxWg3D(do3DWg ? L::size3D : 0, 0);
+    std::vector<unsigned> minWg4D(do4D ? L::size4D : 0, 0);
+    std::vector<unsigned> maxWg4D(do4D ? L::size4D : 0, 0);
+
+    for (unsigned chamber = 1; chamber <= L::nChambers; ++chamber) {
+      const CSCLayer* keyLayerME1b = cscGeometry_->chamber(CSCDetId(endcap, 1, 1, chamber))->layer(3);
+      const CSCLayer* keyLayerME1a = cscGeometry_->chamber(CSCDetId(endcap, 1, 4, chamber))->layer(3);
+
+      for (unsigned layer = 1; layer <= L::nLayers; ++layer) {
+        const GEMChamber* gemChamber = gemGeometry_->chamber(GEMDetId(zendcap, 1, 1, layer, chamber, 0));
+        if (gemChamber == nullptr) {
+          throw cms::Exception("InvalidGeometry")
+              << "Missing GE1/1 chamber (region=" << zendcap << ", layer=" << layer << ", ch=" << chamber << ")";
+        }
+
+        if (do2D && layer == 1) {
+          const GEMEtaPartition* refRoll = gemChamber->etaPartition(4);
+          for (unsigned pad = 0; pad < L::nPads; ++pad) {
+            const unsigned idx = L::getIdx2DPad(chamber, pad);
+            padEs1a2D[idx] = gemPadToCscEs(keyLayerME1a, refRoll, pad);
+            padEs1b2D[idx] = gemPadToCscEs(keyLayerME1b, refRoll, pad);
+          }
+        }
+        if (do3DLayer) {
+          const GEMEtaPartition* refRoll = gemChamber->etaPartition(4);
+          for (unsigned pad = 0; pad < L::nPads; ++pad) {
+            const unsigned idx = L::getIdx3DLayerPad(chamber, layer, pad);
+            padEs1a3DLayer[idx] = gemPadToCscEs(keyLayerME1a, refRoll, pad);
+            padEs1b3DLayer[idx] = gemPadToCscEs(keyLayerME1b, refRoll, pad);
+          }
+        }
+
+        for (unsigned roll = 1; roll <= L::nRolls; ++roll) {
+          const GEMEtaPartition* etaPart = gemChamber->etaPartition(roll);
+          if (do2D && layer == 1) {
+            const auto [minWg, maxWg] = gemRollToCscWgAtLocalX(keyLayerME1b, etaPart, 0.f);
+            const unsigned idx = L::getIdx2D(chamber, roll);
+            minWg2D[idx] = minWg;
+            maxWg2D[idx] = maxWg;
+          }
+          if (do3DWg) {
+            const auto [minWg, maxWg] = gemRollToCscWgAtLocalX(keyLayerME1b, etaPart, 0.f);
+            const unsigned idx = L::getIdx3D(chamber, roll, layer);
+            minWg3D[idx] = minWg;
+            maxWg3D[idx] = maxWg;
+          }
+          if (do3DRoll && layer == 1) {
+            for (unsigned pad = 0; pad < L::nPads; ++pad) {
+              const unsigned idx = L::getIdx3DRollPad(chamber, roll, pad);
+              padEs1a3DRoll[idx] = gemPadToCscEs(keyLayerME1a, etaPart, pad);
+              padEs1b3DRoll[idx] = gemPadToCscEs(keyLayerME1b, etaPart, pad);
+            }
+          }
+          if (do4D) {
+            for (unsigned pad = 0; pad < L::nPads; ++pad) {
+              const unsigned idx = L::getIdx4D(chamber, roll, layer, pad);
+              padEs1a4D[idx] = gemPadToCscEs(keyLayerME1a, etaPart, pad);
+              padEs1b4D[idx] = gemPadToCscEs(keyLayerME1b, etaPart, pad);
+              const float padX = etaPart->centreOfPad(static_cast<int>(pad)).x();
+              const auto [minWg, maxWg] = gemRollToCscWgAtLocalX(keyLayerME1b, etaPart, padX);
+              minWg4D[idx] = minWg;
+              maxWg4D[idx] = maxWg;
+            }
+          }
+        }
+      }
+    }
+
+    if (do2D) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1a_" + ecTag + "_2d.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1a " + ecLabel + " (2D format)",
+                       "Index: 192*(chamber-1)+pad, chamber in [1,36], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1a2D);
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1b_" + ecTag + "_2d.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1b " + ecLabel + " (2D format)",
+                       "Index: 192*(chamber-1)+pad, chamber in [1,36], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1b2D);
+      writeIndexedLUT("GEMCSCLUT_roll_min_wg_ME11_" + ecTag + "_2d.txt",
+                      {"GEM roll to CSC min wiregroup LUT for ME11 " + ecLabel + " (2D format)",
+                       "Index: 8*(chamber-1)+(roll-1), chamber in [1,36], roll in [1,8]",
+                       "Value: CSC wiregroup"},
+                      minWg2D);
+      writeIndexedLUT("GEMCSCLUT_roll_max_wg_ME11_" + ecTag + "_2d.txt",
+                      {"GEM roll to CSC max wiregroup LUT for ME11 " + ecLabel + " (2D format)",
+                       "Index: 8*(chamber-1)+(roll-1), chamber in [1,36], roll in [1,8]",
+                       "Value: CSC wiregroup"},
+                      maxWg2D);
+    }
+    if (do3DLayer) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1a_" + ecTag + "_3d_layer.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1a " + ecLabel + " (3D chamber x layer x pad format)",
+                       "Index: 384*(chamber-1)+192*(layer-1)+pad, chamber in [1,36], layer in [1,2], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1a3DLayer);
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1b_" + ecTag + "_3d_layer.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1b " + ecLabel + " (3D chamber x layer x pad format)",
+                       "Index: 384*(chamber-1)+192*(layer-1)+pad, chamber in [1,36], layer in [1,2], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1b3DLayer);
+    }
+    if (do3DRoll) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1a_" + ecTag + "_3d_roll.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1a " + ecLabel + " (3D chamber x roll x pad format)",
+                       "Index: 1536*(chamber-1)+192*(roll-1)+pad, chamber in [1,36], roll in [1,8], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1a3DRoll);
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1b_" + ecTag + "_3d_roll.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1b " + ecLabel + " (3D chamber x roll x pad format)",
+                       "Index: 1536*(chamber-1)+192*(roll-1)+pad, chamber in [1,36], roll in [1,8], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1b3DRoll);
+    }
+    if (do3DWg) {
+      writeIndexedLUT("GEMCSCLUT_roll_min_wg_ME11_" + ecTag + "_3d.txt",
+                      {"GEM roll to CSC min wiregroup LUT for ME11 " + ecLabel + " (3D format)",
+                       "Index: 16*(chamber-1)+2*(roll-1)+(layer-1), chamber in [1,36], roll in [1,8], layer in [1,2]",
+                       "Value: CSC wiregroup"},
+                      minWg3D);
+      writeIndexedLUT("GEMCSCLUT_roll_max_wg_ME11_" + ecTag + "_3d.txt",
+                      {"GEM roll to CSC max wiregroup LUT for ME11 " + ecLabel + " (3D format)",
+                       "Index: 16*(chamber-1)+2*(roll-1)+(layer-1), chamber in [1,36], roll in [1,8], layer in [1,2]",
+                       "Value: CSC wiregroup"},
+                      maxWg3D);
+    }
+    if (do4D) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1a_" + ecTag + "_4d.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1a " + ecLabel + " (4D format)",
+                       "Index: 3072*(chamber-1)+384*(roll-1)+192*(layer-1)+pad",
+                       "chamber in [1,36], roll in [1,8], layer in [1,2], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1a4D);
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME1b_" + ecTag + "_4d.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME1b " + ecLabel + " (4D format)",
+                       "Index: 3072*(chamber-1)+384*(roll-1)+192*(layer-1)+pad",
+                       "chamber in [1,36], roll in [1,8], layer in [1,2], pad in [0,191]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs1b4D);
+      writeIndexedLUT("GEMCSCLUT_roll_min_wg_ME11_" + ecTag + "_4d.txt",
+                      {"GEM roll to CSC min wiregroup LUT for ME11 " + ecLabel + " (4D format)",
+                       "Index: 3072*(chamber-1)+384*(roll-1)+192*(layer-1)+pad",
+                       "chamber in [1,36], roll in [1,8], layer in [1,2], pad in [0,191]",
+                       "Value: CSC wiregroup"},
+                      minWg4D);
+      writeIndexedLUT("GEMCSCLUT_roll_max_wg_ME11_" + ecTag + "_4d.txt",
+                      {"GEM roll to CSC max wiregroup LUT for ME11 " + ecLabel + " (4D format)",
+                       "Index: 3072*(chamber-1)+384*(roll-1)+192*(layer-1)+pad",
+                       "chamber in [1,36], roll in [1,8], layer in [1,2], pad in [0,191]",
+                       "Value: CSC wiregroup"},
+                      maxWg4D);
+    }
+  }
+}
+
+void GEMCSCLUTAnalyzer::generatePerEndcapLUTsME21() const {
+  if (gemGeometry_->chamber(GEMDetId(1, 1, 2, 1, 1, 0)) == nullptr) {
+    edm::LogInfo("GEMCSCLUTAnalyzer") << "GE2/1 not present in geometry; skipping per-endcap ME2/1 LUT generation.";
+    return;
+  }
+
+  using L = CSCL1TPLookupTableME21ILT::GEMLayout;
+  const bool do2D = perEndcapFormats_.count("2d") > 0;
+  const bool do3DLayer = perEndcapFormats_.count("3d_layer") > 0;
+  const bool do3DRoll = perEndcapFormats_.count("3d_roll") > 0;
+  const bool do3DWg = perEndcapFormats_.count("3d") > 0 || do3DLayer || do3DRoll;
+  const bool do4D = perEndcapFormats_.count("4d") > 0;
+
+  for (unsigned endcap : {1u, 2u}) {
+    const int zendcap = (endcap == 1) ? 1 : -1;
+    const std::string ecTag = (endcap == 1) ? "positive_endcap" : "negative_endcap";
+    const std::string ecLabel = (endcap == 1) ? "positive endcap" : "negative endcap";
+
+    std::vector<unsigned> padEs2D(do2D ? L::size2DPad : 0, 0);
+    std::vector<unsigned> padEs3DLayer(do3DLayer ? L::size3DLayerPad : 0, 0);
+    std::vector<unsigned> padEs3DRoll(do3DRoll ? L::size3DRollPad : 0, 0);
+    std::vector<unsigned> padEs4D(do4D ? L::size4D : 0, 0);
+
+    std::vector<unsigned> minWg2D(do2D ? L::size2D : 0, 0);
+    std::vector<unsigned> maxWg2D(do2D ? L::size2D : 0, 0);
+    std::vector<unsigned> minWg3D(do3DWg ? L::size3D : 0, 0);
+    std::vector<unsigned> maxWg3D(do3DWg ? L::size3D : 0, 0);
+    std::vector<unsigned> minWg4D(do4D ? L::size4D : 0, 0);
+    std::vector<unsigned> maxWg4D(do4D ? L::size4D : 0, 0);
+
+    for (unsigned chamber = 1; chamber <= L::nChambers; ++chamber) {
+      const CSCLayer* keyLayer = cscGeometry_->chamber(CSCDetId(endcap, 2, 1, chamber))->layer(3);
+
+      for (unsigned layer = 1; layer <= L::nLayers; ++layer) {
+        const GEMChamber* gemChamber = gemGeometry_->chamber(GEMDetId(zendcap, 1, 2, layer, chamber, 0));
+        if (gemChamber == nullptr) {
+          throw cms::Exception("InvalidGeometry")
+              << "Missing GE2/1 chamber (region=" << zendcap << ", layer=" << layer << ", ch=" << chamber << ")";
+        }
+
+        if (do2D && layer == 1) {
+          const GEMEtaPartition* refRoll = gemChamber->etaPartition(4);
+          for (unsigned pad = 0; pad < L::nPads; ++pad) {
+            padEs2D[L::getIdx2DPad(chamber, pad)] = gemPadToCscEs(keyLayer, refRoll, pad);
+          }
+        }
+        if (do3DLayer) {
+          const GEMEtaPartition* refRoll = gemChamber->etaPartition(4);
+          for (unsigned pad = 0; pad < L::nPads; ++pad) {
+            padEs3DLayer[L::getIdx3DLayerPad(chamber, layer, pad)] = gemPadToCscEs(keyLayer, refRoll, pad);
+          }
+        }
+
+        for (unsigned roll = 1; roll <= L::nRolls; ++roll) {
+          const GEMEtaPartition* etaPart = gemChamber->etaPartition(roll);
+          if (do2D && layer == 1) {
+            const auto [minWg, maxWg] = gemRollToCscWgAtLocalX(keyLayer, etaPart, 0.f);
+            const unsigned idx = L::getIdx2D(chamber, roll);
+            minWg2D[idx] = minWg;
+            maxWg2D[idx] = maxWg;
+          }
+          if (do3DWg) {
+            const auto [minWg, maxWg] = gemRollToCscWgAtLocalX(keyLayer, etaPart, 0.f);
+            const unsigned idx = L::getIdx3D(chamber, roll, layer);
+            minWg3D[idx] = minWg;
+            maxWg3D[idx] = maxWg;
+          }
+          if (do3DRoll && layer == 1) {
+            for (unsigned pad = 0; pad < L::nPads; ++pad) {
+              padEs3DRoll[L::getIdx3DRollPad(chamber, roll, pad)] = gemPadToCscEs(keyLayer, etaPart, pad);
+            }
+          }
+          if (do4D) {
+            for (unsigned pad = 0; pad < L::nPads; ++pad) {
+              const unsigned idx = L::getIdx4D(chamber, roll, layer, pad);
+              padEs4D[idx] = gemPadToCscEs(keyLayer, etaPart, pad);
+              const float padX = etaPart->centreOfPad(static_cast<int>(pad)).x();
+              const auto [minWg, maxWg] = gemRollToCscWgAtLocalX(keyLayer, etaPart, padX);
+              minWg4D[idx] = minWg;
+              maxWg4D[idx] = maxWg;
+            }
+          }
+        }
+      }
+    }
+
+    if (do2D) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME21_" + ecTag + "_2d.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME21 " + ecLabel + " (2D format)",
+                       "Index: 384*(chamber-1)+pad, chamber in [1,18], pad in [0,383]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs2D);
+      writeIndexedLUT("GEMCSCLUT_roll_min_wg_ME21_" + ecTag + "_2d.txt",
+                      {"GEM roll to CSC min wiregroup LUT for ME21 " + ecLabel + " (2D format)",
+                       "Index: 16*(chamber-1)+(roll-1), chamber in [1,18], roll in [1,16]",
+                       "Value: CSC wiregroup"},
+                      minWg2D);
+      writeIndexedLUT("GEMCSCLUT_roll_max_wg_ME21_" + ecTag + "_2d.txt",
+                      {"GEM roll to CSC max wiregroup LUT for ME21 " + ecLabel + " (2D format)",
+                       "Index: 16*(chamber-1)+(roll-1), chamber in [1,18], roll in [1,16]",
+                       "Value: CSC wiregroup"},
+                      maxWg2D);
+    }
+    if (do3DLayer) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME21_" + ecTag + "_3d_layer.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME21 " + ecLabel + " (3D chamber x layer x pad format)",
+                       "Index: 768*(chamber-1)+384*(layer-1)+pad, chamber in [1,18], layer in [1,2], pad in [0,383]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs3DLayer);
+    }
+    if (do3DRoll) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME21_" + ecTag + "_3d_roll.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME21 " + ecLabel + " (3D chamber x roll x pad format)",
+                       "Index: 6144*(chamber-1)+384*(roll-1)+pad, chamber in [1,18], roll in [1,16], pad in [0,383]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs3DRoll);
+    }
+    if (do3DWg) {
+      writeIndexedLUT("GEMCSCLUT_roll_min_wg_ME21_" + ecTag + "_3d.txt",
+                      {"GEM roll to CSC min wiregroup LUT for ME21 " + ecLabel + " (3D format)",
+                       "Index: 32*(chamber-1)+2*(roll-1)+(layer-1), chamber in [1,18], roll in [1,16], layer in [1,2]",
+                       "Value: CSC wiregroup"},
+                      minWg3D);
+      writeIndexedLUT("GEMCSCLUT_roll_max_wg_ME21_" + ecTag + "_3d.txt",
+                      {"GEM roll to CSC max wiregroup LUT for ME21 " + ecLabel + " (3D format)",
+                       "Index: 32*(chamber-1)+2*(roll-1)+(layer-1), chamber in [1,18], roll in [1,16], layer in [1,2]",
+                       "Value: CSC wiregroup"},
+                      maxWg3D);
+    }
+    if (do4D) {
+      writeIndexedLUT("GEMCSCLUT_pad_es_ME21_" + ecTag + "_4d.txt",
+                      {"GEM pad to CSC 1/8-strip LUT for ME21 " + ecLabel + " (4D format)",
+                       "Index: 12288*(chamber-1)+768*(roll-1)+384*(layer-1)+pad",
+                       "chamber in [1,18], roll in [1,16], layer in [1,2], pad in [0,383]",
+                       "Value: CSC 1/8-strip number"},
+                      padEs4D);
+      writeIndexedLUT("GEMCSCLUT_roll_min_wg_ME21_" + ecTag + "_4d.txt",
+                      {"GEM roll to CSC min wiregroup LUT for ME21 " + ecLabel + " (4D format)",
+                       "Index: 12288*(chamber-1)+768*(roll-1)+384*(layer-1)+pad",
+                       "chamber in [1,18], roll in [1,16], layer in [1,2], pad in [0,383]",
+                       "Value: CSC wiregroup"},
+                      minWg4D);
+      writeIndexedLUT("GEMCSCLUT_roll_max_wg_ME21_" + ecTag + "_4d.txt",
+                      {"GEM roll to CSC max wiregroup LUT for ME21 " + ecLabel + " (4D format)",
+                       "Index: 12288*(chamber-1)+768*(roll-1)+384*(layer-1)+pad",
+                       "chamber in [1,18], roll in [1,16], layer in [1,2], pad in [0,383]",
+                       "Value: CSC wiregroup"},
+                      maxWg4D);
+    }
+  }
+}
+
 //define this as a plug-in
 #include "FWCore/Framework/interface/MakerMacros.h"
 DEFINE_FWK_MODULE(GEMCSCLUTAnalyzer);

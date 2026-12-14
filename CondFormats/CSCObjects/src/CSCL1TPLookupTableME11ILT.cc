@@ -61,23 +61,168 @@ DEFINE_LUT(es_diff_slope_L2_ME11a_odd);
 DEFINE_LUT(es_diff_slope_L2_ME11b_even);
 DEFINE_LUT(es_diff_slope_L2_ME11b_odd);
 
-
 void CSCL1TPLookupTableME11ILT::set_GEM_align_corr_es_ME11_positive_endcap(std::vector<int> lut) {
+  GEMLayout::checkLUTSize(lut.size(), "GEM_align_corr_es_ME11_positive_endcap");
   GEM_align_corr_es_ME11_positive_endcap_ = std::move(lut);
-  GEMLayout::checkLUTSize(GEM_align_corr_es_ME11_positive_endcap_.size(), "GEM_align_corr_es_ME11_positive_endcap");
 }
 void CSCL1TPLookupTableME11ILT::set_GEM_align_corr_es_ME11_negative_endcap(std::vector<int> lut) {
+  GEMLayout::checkLUTSize(lut.size(), "GEM_align_corr_es_ME11_negative_endcap");
   GEM_align_corr_es_ME11_negative_endcap_ = std::move(lut);
-  GEMLayout::checkLUTSize(GEM_align_corr_es_ME11_negative_endcap_.size(), "GEM_align_corr_es_ME11_negative_endcap");
 }
 
-int CSCL1TPLookupTableME11ILT::GEM_align_corr_es_ME11_positive_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const {
+int CSCL1TPLookupTableME11ILT::GEM_align_corr_es_ME11_positive_endcap(unsigned chamber,
+                                                                      unsigned roll,
+                                                                      unsigned layer,
+                                                                      unsigned pad) const {
   const unsigned idx = GEMLayout::getIdx(GEM_align_corr_es_ME11_positive_endcap_.size(), chamber, roll, layer, pad);
   return GEM_align_corr_es_ME11_positive_endcap_.at(idx);
 }
-int CSCL1TPLookupTableME11ILT::GEM_align_corr_es_ME11_negative_endcap(unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const {
+int CSCL1TPLookupTableME11ILT::GEM_align_corr_es_ME11_negative_endcap(unsigned chamber,
+                                                                      unsigned roll,
+                                                                      unsigned layer,
+                                                                      unsigned pad) const {
   const unsigned idx = GEMLayout::getIdx(GEM_align_corr_es_ME11_negative_endcap_.size(), chamber, roll, layer, pad);
   return GEM_align_corr_es_ME11_negative_endcap_.at(idx);
+}
+
+void CSCL1TPLookupTableME11ILT::set_GEM_pad_CSC_es_ME11a_positive_endcap(t_lut lut) {
+  GEMLayout::checkPadLUTSize(lut.size(), "GEM_pad_CSC_es_ME11a_positive_endcap");
+  GEM_pad_CSC_es_ME11a_positive_endcap_ = std::move(lut);
+}
+void CSCL1TPLookupTableME11ILT::set_GEM_pad_CSC_es_ME11a_negative_endcap(t_lut lut) {
+  GEMLayout::checkPadLUTSize(lut.size(), "GEM_pad_CSC_es_ME11a_negative_endcap");
+  GEM_pad_CSC_es_ME11a_negative_endcap_ = std::move(lut);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_pad_CSC_es_ME11a_positive_endcap(unsigned chamber,
+                                                                         unsigned roll,
+                                                                         unsigned layer,
+                                                                         unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdxPad(GEM_pad_CSC_es_ME11a_positive_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_pad_CSC_es_ME11a_positive_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_pad_CSC_es_ME11a_negative_endcap(unsigned chamber,
+                                                                         unsigned roll,
+                                                                         unsigned layer,
+                                                                         unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdxPad(GEM_pad_CSC_es_ME11a_negative_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_pad_CSC_es_ME11a_negative_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_pad_CSC_es_ME11a(
+    bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const {
+  if (GEM_pad_CSC_es_ME11a_positive_endcap_.empty() != GEM_pad_CSC_es_ME11a_negative_endcap_.empty()) {
+    throw cms::Exception("InvalidLookupTable") << "Only one endcap LUT is loaded for GEM_pad_CSC_es_ME11a";
+  }
+  if (!GEM_pad_CSC_es_ME11a_positive_endcap_.empty()) {
+    return isPositiveEndcap ? GEM_pad_CSC_es_ME11a_positive_endcap(chamber, roll, layer, pad)
+                            : GEM_pad_CSC_es_ME11a_negative_endcap(chamber, roll, layer, pad);
+  }
+  GEMLayout::checkIndices(chamber, roll, layer, pad);
+  return (chamber % 2 == 0) ? GEM_pad_CSC_es_ME11a_even(pad) : GEM_pad_CSC_es_ME11a_odd(pad);
+}
+
+void CSCL1TPLookupTableME11ILT::set_GEM_pad_CSC_es_ME11b_positive_endcap(t_lut lut) {
+  GEMLayout::checkPadLUTSize(lut.size(), "GEM_pad_CSC_es_ME11b_positive_endcap");
+  GEM_pad_CSC_es_ME11b_positive_endcap_ = std::move(lut);
+}
+void CSCL1TPLookupTableME11ILT::set_GEM_pad_CSC_es_ME11b_negative_endcap(t_lut lut) {
+  GEMLayout::checkPadLUTSize(lut.size(), "GEM_pad_CSC_es_ME11b_negative_endcap");
+  GEM_pad_CSC_es_ME11b_negative_endcap_ = std::move(lut);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_pad_CSC_es_ME11b_positive_endcap(unsigned chamber,
+                                                                         unsigned roll,
+                                                                         unsigned layer,
+                                                                         unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdxPad(GEM_pad_CSC_es_ME11b_positive_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_pad_CSC_es_ME11b_positive_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_pad_CSC_es_ME11b_negative_endcap(unsigned chamber,
+                                                                         unsigned roll,
+                                                                         unsigned layer,
+                                                                         unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdxPad(GEM_pad_CSC_es_ME11b_negative_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_pad_CSC_es_ME11b_negative_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_pad_CSC_es_ME11b(
+    bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const {
+  if (GEM_pad_CSC_es_ME11b_positive_endcap_.empty() != GEM_pad_CSC_es_ME11b_negative_endcap_.empty()) {
+    throw cms::Exception("InvalidLookupTable") << "Only one endcap LUT is loaded for GEM_pad_CSC_es_ME11b";
+  }
+  if (!GEM_pad_CSC_es_ME11b_positive_endcap_.empty()) {
+    return isPositiveEndcap ? GEM_pad_CSC_es_ME11b_positive_endcap(chamber, roll, layer, pad)
+                            : GEM_pad_CSC_es_ME11b_negative_endcap(chamber, roll, layer, pad);
+  }
+  GEMLayout::checkIndices(chamber, roll, layer, pad);
+  return (chamber % 2 == 0) ? GEM_pad_CSC_es_ME11b_even(pad) : GEM_pad_CSC_es_ME11b_odd(pad);
+}
+
+void CSCL1TPLookupTableME11ILT::set_GEM_roll_CSC_min_wg_ME11_positive_endcap(t_lut lut) {
+  GEMLayout::checkLUTSize(lut.size(), "GEM_roll_CSC_min_wg_ME11_positive_endcap");
+  GEM_roll_CSC_min_wg_ME11_positive_endcap_ = std::move(lut);
+}
+void CSCL1TPLookupTableME11ILT::set_GEM_roll_CSC_min_wg_ME11_negative_endcap(t_lut lut) {
+  GEMLayout::checkLUTSize(lut.size(), "GEM_roll_CSC_min_wg_ME11_negative_endcap");
+  GEM_roll_CSC_min_wg_ME11_negative_endcap_ = std::move(lut);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_roll_CSC_min_wg_ME11_positive_endcap(unsigned chamber,
+                                                                             unsigned roll,
+                                                                             unsigned layer,
+                                                                             unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdx(GEM_roll_CSC_min_wg_ME11_positive_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_roll_CSC_min_wg_ME11_positive_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_roll_CSC_min_wg_ME11_negative_endcap(unsigned chamber,
+                                                                             unsigned roll,
+                                                                             unsigned layer,
+                                                                             unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdx(GEM_roll_CSC_min_wg_ME11_negative_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_roll_CSC_min_wg_ME11_negative_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_roll_CSC_min_wg_ME11(
+    bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const {
+  if (GEM_roll_CSC_min_wg_ME11_positive_endcap_.empty() != GEM_roll_CSC_min_wg_ME11_negative_endcap_.empty()) {
+    throw cms::Exception("InvalidLookupTable") << "Only one endcap LUT is loaded for GEM_roll_CSC_min_wg_ME11";
+  }
+  if (!GEM_roll_CSC_min_wg_ME11_positive_endcap_.empty()) {
+    return isPositiveEndcap ? GEM_roll_CSC_min_wg_ME11_positive_endcap(chamber, roll, layer, pad)
+                            : GEM_roll_CSC_min_wg_ME11_negative_endcap(chamber, roll, layer, pad);
+  }
+  GEMLayout::checkIndices(chamber, roll, layer, pad);
+  return (chamber % 2 == 0) ? GEM_roll_CSC_min_wg_ME11_even(roll - 1) : GEM_roll_CSC_min_wg_ME11_odd(roll - 1);
+}
+
+void CSCL1TPLookupTableME11ILT::set_GEM_roll_CSC_max_wg_ME11_positive_endcap(t_lut lut) {
+  GEMLayout::checkLUTSize(lut.size(), "GEM_roll_CSC_max_wg_ME11_positive_endcap");
+  GEM_roll_CSC_max_wg_ME11_positive_endcap_ = std::move(lut);
+}
+void CSCL1TPLookupTableME11ILT::set_GEM_roll_CSC_max_wg_ME11_negative_endcap(t_lut lut) {
+  GEMLayout::checkLUTSize(lut.size(), "GEM_roll_CSC_max_wg_ME11_negative_endcap");
+  GEM_roll_CSC_max_wg_ME11_negative_endcap_ = std::move(lut);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_roll_CSC_max_wg_ME11_positive_endcap(unsigned chamber,
+                                                                             unsigned roll,
+                                                                             unsigned layer,
+                                                                             unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdx(GEM_roll_CSC_max_wg_ME11_positive_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_roll_CSC_max_wg_ME11_positive_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_roll_CSC_max_wg_ME11_negative_endcap(unsigned chamber,
+                                                                             unsigned roll,
+                                                                             unsigned layer,
+                                                                             unsigned pad) const {
+  const unsigned idx = GEMLayout::getIdx(GEM_roll_CSC_max_wg_ME11_negative_endcap_.size(), chamber, roll, layer, pad);
+  return GEM_roll_CSC_max_wg_ME11_negative_endcap_.at(idx);
+}
+unsigned CSCL1TPLookupTableME11ILT::GEM_roll_CSC_max_wg_ME11(
+    bool isPositiveEndcap, unsigned chamber, unsigned roll, unsigned layer, unsigned pad) const {
+  if (GEM_roll_CSC_max_wg_ME11_positive_endcap_.empty() != GEM_roll_CSC_max_wg_ME11_negative_endcap_.empty()) {
+    throw cms::Exception("InvalidLookupTable") << "Only one endcap LUT is loaded for GEM_roll_CSC_max_wg_ME11";
+  }
+  if (!GEM_roll_CSC_max_wg_ME11_positive_endcap_.empty()) {
+    return isPositiveEndcap ? GEM_roll_CSC_max_wg_ME11_positive_endcap(chamber, roll, layer, pad)
+                            : GEM_roll_CSC_max_wg_ME11_negative_endcap(chamber, roll, layer, pad);
+  }
+  GEMLayout::checkIndices(chamber, roll, layer, pad);
+  return (chamber % 2 == 0) ? GEM_roll_CSC_max_wg_ME11_even(roll - 1) : GEM_roll_CSC_max_wg_ME11_odd(roll - 1);
 }
 
 unsigned CSCL1TPLookupTableME11ILT::es_diff_slope_bit_width() const {

@@ -35,8 +35,10 @@ protected:
                       edm::ValidityInterval&) override;
 
 private:
-  template<typename T=unsigned>
+  template <typename T = unsigned>
   std::vector<T> load(std::string fileName) const;
+  template <typename T, typename SetPos, typename SetNeg>
+  void loadEndcapPair(const std::string& paramName, SetPos&& setPos, SetNeg&& setNeg) const;
   const edm::ParameterSet pset_;
 };
 
@@ -190,11 +192,28 @@ std::unique_ptr<CSCL1TPLookupTableME11ILT> CSCL1TPLookupTableEP::produceME11ILT(
   lut->set_es_diff_slope_L2_ME11b_odd(std::move(es_diff_slope_L2_ME11b_odd_));
 
   // GEM alignment corrections
-  const auto& gemAlignCorrME11Files_ = pset_.getParameter<std::vector<std::string>>("gemAlignCorrME11Files");
-  if (gemAlignCorrME11Files_.size() >= 2) {
-    lut->set_GEM_align_corr_es_ME11_positive_endcap(load<int>(gemAlignCorrME11Files_[0]));
-    lut->set_GEM_align_corr_es_ME11_negative_endcap(load<int>(gemAlignCorrME11Files_[1]));
-  }
+  loadEndcapPair<int>(
+      "gemAlignCorrME11Files",
+      [&](std::vector<int> v) { lut->set_GEM_align_corr_es_ME11_positive_endcap(std::move(v)); },
+      [&](std::vector<int> v) { lut->set_GEM_align_corr_es_ME11_negative_endcap(std::move(v)); });
+
+  // Optional per-endcap coordinate conversion LUTs
+  loadEndcapPair<unsigned>(
+      "padToEsME11aEndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_pad_CSC_es_ME11a_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_pad_CSC_es_ME11a_negative_endcap(std::move(v)); });
+  loadEndcapPair<unsigned>(
+      "padToEsME11bEndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_pad_CSC_es_ME11b_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_pad_CSC_es_ME11b_negative_endcap(std::move(v)); });
+  loadEndcapPair<unsigned>(
+      "rollToMinWgME11EndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_min_wg_ME11_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_min_wg_ME11_negative_endcap(std::move(v)); });
+  loadEndcapPair<unsigned>(
+      "rollToMaxWgME11EndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_max_wg_ME11_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_max_wg_ME11_negative_endcap(std::move(v)); });
 
   return lut;
 }
@@ -280,16 +299,43 @@ std::unique_ptr<CSCL1TPLookupTableME21ILT> CSCL1TPLookupTableEP::produceME21ILT(
   lut->set_CSC_slope_corr_L2_ME21_odd(std::move(CSC_slope_corr_L2_ME21_odd_));
 
   // GEM alignment corrections
-  const auto& gemAlignCorrME21Files_ = pset_.getParameter<std::vector<std::string>>("gemAlignCorrME21Files");
-  if (gemAlignCorrME21Files_.size() >= 2) {
-    lut->set_GEM_align_corr_es_ME21_positive_endcap(load<int>(gemAlignCorrME21Files_[0]));
-    lut->set_GEM_align_corr_es_ME21_negative_endcap(load<int>(gemAlignCorrME21Files_[1]));
-  }
+  loadEndcapPair<int>(
+      "gemAlignCorrME21Files",
+      [&](std::vector<int> v) { lut->set_GEM_align_corr_es_ME21_positive_endcap(std::move(v)); },
+      [&](std::vector<int> v) { lut->set_GEM_align_corr_es_ME21_negative_endcap(std::move(v)); });
+
+  // Optional per-endcap coordinate conversion LUTs
+  loadEndcapPair<unsigned>(
+      "padToEsME21EndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_pad_CSC_es_ME21_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_pad_CSC_es_ME21_negative_endcap(std::move(v)); });
+  loadEndcapPair<unsigned>(
+      "rollToMinWgME21EndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_min_wg_ME21_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_min_wg_ME21_negative_endcap(std::move(v)); });
+  loadEndcapPair<unsigned>(
+      "rollToMaxWgME21EndcapFiles",
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_max_wg_ME21_positive_endcap(std::move(v)); },
+      [&](std::vector<unsigned> v) { lut->set_GEM_roll_CSC_max_wg_ME21_negative_endcap(std::move(v)); });
 
   return lut;
 }
 
-template<typename T>
+template <typename T, typename SetPos, typename SetNeg>
+void CSCL1TPLookupTableEP::loadEndcapPair(const std::string& paramName, SetPos&& setPos, SetNeg&& setNeg) const {
+  const auto& files = pset_.getParameter<std::vector<std::string>>(paramName);
+  if (files.empty())
+    return;
+  if (files.size() != 2) {
+    throw cms::Exception("InvalidLookupTable")
+        << paramName << " must be empty or contain exactly 2 files [positive_endcap, negative_endcap], but got "
+        << files.size();
+  }
+  setPos(load<T>(files[0]));
+  setNeg(load<T>(files[1]));
+}
+
+template <typename T>
 std::vector<T> CSCL1TPLookupTableEP::load(std::string fileName) const {
   std::vector<T> returnV;
   std::ifstream fstream;

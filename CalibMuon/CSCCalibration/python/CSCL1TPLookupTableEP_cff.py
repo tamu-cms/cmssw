@@ -114,7 +114,20 @@ CSCL1TPLookupTableEP = cms.ESSource(
         "L1Trigger/CSCTriggerPrimitives/data/GEMCSC/BendingAngle/SlopeAmendment_ME21_even_GEMlayer2.txt",
         "L1Trigger/CSCTriggerPrimitives/data/GEMCSC/BendingAngle/SlopeAmendment_ME21_odd_GEMlayer2.txt",
     ),
-    # GEM-CSC alignment corrections in 1/8-strip units (empty = no correction applied)
+    # GEM-CSC alignment corrections in 1/8-strip units ([positive_endcap, negative_endcap]; 2D, 3D, or 4D)
     gemAlignCorrME11Files = cms.vstring(),
     gemAlignCorrME21Files = cms.vstring(),
+    # Optional per-endcap GEM-CSC coordinate conversion LUTs ([positive_endcap, negative_endcap];
+    # empty = fall back to legacy 1D even/odd LUTs above).
+    # pad->es supports 2D (chamber x pad), 3D (chamber x layer x pad), 3D (chamber x roll x pad),
+    # or 4D (chamber x roll x layer x pad).
+    # roll->wg supports 2D (chamber x roll), 3D (chamber x roll x layer),
+    # or 4D (chamber x roll x layer x pad).
+    padToEsME11aEndcapFiles = cms.vstring(),
+    padToEsME11bEndcapFiles = cms.vstring(),
+    padToEsME21EndcapFiles = cms.vstring(),
+    rollToMinWgME11EndcapFiles = cms.vstring(),
+    rollToMaxWgME11EndcapFiles = cms.vstring(),
+    rollToMinWgME21EndcapFiles = cms.vstring(),
+    rollToMaxWgME21EndcapFiles = cms.vstring(),
    )
